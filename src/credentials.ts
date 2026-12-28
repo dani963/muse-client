@@ -62,13 +62,21 @@ export async function loadCredentials(directory = defaultCredentialsDirectory())
   ]);
   const mac = requiredString(identity.mac, 'paired identity MAC');
   if (!/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)) throw new Error('Invalid paired identity MAC');
+  const suffix = mac.replaceAll(':', '').slice(-6);
+  // Linux SDK pairings persist their actual gadget ID. Older Home Link
+  // pairings predate this field, so retain their original derived ID.
+  const nodeId = pairing.node_id === undefined ? `homelink-${suffix}`
+    : requiredString(pairing.node_id, 'stored pairing node ID');
+  if (nodeId !== `gadget-${suffix}` && nodeId !== `homelink-${suffix}`) {
+    throw new MuseError('Pairing identity mismatch');
+  }
   let sdkToken: string | undefined;
   try { sdkToken = (await readFile(join(directory, 'sdk_token'), 'utf8')).trim() || undefined; }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   return {
     accessToken: requiredString(pairing.access_token, 'device access token'),
     refreshToken: requiredString(pairing.refresh_token, 'device refresh token'),
-    deviceId: `homelink-${mac.replaceAll(':', '').slice(-6)}`, sdkToken,
+    deviceId: nodeId, sdkToken,
     sdkTokenHint: typeof pairing.sdk_token_hint === 'string' && pairing.sdk_token_hint.length === 12
       ? pairing.sdk_token_hint : undefined,
     apiUrl: typeof pairing.api_url_v2 === 'string' ? pairing.api_url_v2 || undefined : undefined,
