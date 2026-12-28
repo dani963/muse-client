@@ -26,6 +26,23 @@ export interface ConnectOptions extends AccountOptions {
 export interface SendOptions extends MessageOptions { signal?: AbortSignal }
 export interface SubscribeOptions { sessionId?: string; signal?: AbortSignal }
 
+export interface HistoryOptions {
+  /** Requested recent history size, at most six rows to bound large transcripts. */
+  limit?: 2 | 4 | 6;
+  signal?: AbortSignal;
+}
+
+export interface HistoryMessage {
+  event_name: 'message.user' | 'message.assistant';
+  seq: number;
+  payload: Record<string, unknown>;
+}
+
+export interface ChatHistory {
+  /** Message rows only, each verified against the requested session. */
+  chat_events: HistoryMessage[];
+}
+
 /** A chat connection to a Muse VM. No local shell commands are registered. */
 export class MuseClient {
   private readonly replayScope = new ReplayScope();
@@ -115,6 +132,51 @@ export class MuseClient {
         } finally { response.close(); }
       },
     };
+  }
+
+  /** Read recent message rows from an explicitly named side chat without sending a turn.
+   * Useful after a disconnect: callers must still correlate the rows with their own request.
+   */
+  async history(sessionId: string, options: HistoryOptions = {}): Promise<ChatHistory> {
+    if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId)) {
+      throw new MuseError('Invalid dedicated side chat ID');
+    }
+    const limit = options.limit ?? 6;
+    if (![2, 4, 6].includes(limit)) throw new MuseError('Invalid history limit');
+    const timeout = AbortSignal.timeout(60000);
+    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+    signal.throwIfAborted();
+    const query = new URLSearchParams({ session_id: sessionId, limit: String(limit), transcript_mode: 'messages' });
+    const response = await this.connection.open('/chat/history?' + query, null, { method: 'GET', signal });
+    try {
+      if (response.status < 200 || response.status >= 300) throw new MuseHttpError(response.status, '/chat/history');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > 1024 * 1024) throw new MuseProtocolError('History exceeds size limit');
+        chunks.push(chunk);
+      }
+      signal.throwIfAborted();
+      let raw: Record<string, unknown>;
+      try { raw = object(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))); }
+      catch { throw new MuseProtocolError('Invalid history response'); }
+      if (raw.ok === false) throw new MuseProtocolError('Muse history request was rejected');
+      const rows = object(raw.result ?? raw).chat_events;
+      if (!Array.isArray(rows)) throw new MuseProtocolError('Missing history message rows');
+      const messages: HistoryMessage[] = [];
+      for (const value of rows) {
+        const row = object(value);
+        if (row.event_name !== 'message.user' && row.event_name !== 'message.assistant') continue;
+        const payload = object(row.payload);
+        if (payload.session_id !== sessionId || typeof row.seq !== 'number' || !Number.isSafeInteger(row.seq)) {
+          throw new MuseProtocolError('History row does not match the requested session or sequence');
+        }
+        if (messages.length >= limit) throw new MuseProtocolError('History exceeds row limit');
+        messages.push({ event_name: row.event_name, seq: row.seq, payload });
+      }
+      return { chat_events: messages };
+    } finally { response.close(); }
   }
 
   close(): void { this.connection.close(); }

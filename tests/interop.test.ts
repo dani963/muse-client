@@ -36,6 +36,13 @@ test('independent Python peer: multiplexing, chunking, cancellation, resets and 
       return JSON.parse((await collect(response)).toString());
     }));
     assert.deepEqual(replies, Array.from({ length: 8 }, (_, index) => ({ index, text: '你好' })));
+    // Validate the new read-only request against the independent wire decoder.
+    const history = await connection.open('/chat/history?session_id=00000000-0000-4000-8000-000000000001&limit=4&transcript_mode=messages',
+      null, { method: 'GET' });
+    assert.equal(history.status, 200);
+    assert.deepEqual(JSON.parse((await collect(history)).toString()), { chat_events: [] });
+    await assert.rejects(connection.open('/echo', null, { method: 'GET' }), /Unsupported request method/);
+    await assert.rejects(connection.open('/chat/history?session_id=x', {}, { method: 'GET' }), /Unsupported request method/);
     // The independent upstream decoder checks request headers, 16 KiB BodyChunks,
     // end_body and full byte preservation for a maximum-size picture.
     const imageBody = await chatRequest('Describe this image', { images: [{

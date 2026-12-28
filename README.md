@@ -247,7 +247,15 @@ Times passed to `complete(now)` use `performance.now()` milliseconds.
 | `muse-client/credentials` | `loadAccountOptions`, `loadCredentials`, `saveCredentials`, `unpair` |
 | `muse-client/pairing` | `pairMacOS`, `buildPairingHelper`, `validateSDKToken` |
 
-`MuseClient` provides `connect`, `chat`, `sendMessage`, `subscribe`, and `close`.
+`MuseClient` provides `connect`, `chat`, `sendMessage`, `subscribe`, `history`, and `close`.
+
+`await client.history(sideChatId, { limit: 6, signal })` reads recent user and
+assistant message rows from an explicit side-chat UUID without sending another
+turn. The limit accepts 2, 4, or 6 (default 6); the client caps the response at
+1 MiB and rejects message rows with a mismatched session. The response has a
+`chat_events` array with sequence numbers and message payloads. This is a
+best-effort recovery primitive, not a guarantee of complete conversation
+history; correlate rows with your own request before acting on them.
 `MuseAccount` provides `listVMs`, `refresh`, and `wakeVM`.
 Both accept `onWarning` to report an SDK token change since pairing. The warning
 does not block chat or trigger a token refresh.
