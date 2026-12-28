@@ -46,6 +46,18 @@ async def handle(ws):
             continue
         if frame.kind == "request":
             request = frame.value
+            if request.path.startswith("/chat/history?"):
+                assert request.verb == "GET"
+                assert not request.body and request.end_body
+                from urllib.parse import urlsplit, parse_qs
+                query = parse_qs(urlsplit(request.path).query)
+                assert query == {
+                    "session_id": ["00000000-0000-4000-8000-000000000001"],
+                    "limit": ["4"], "transcript_mode": ["messages"],
+                }
+                await send(ServiceFrame.response(frame.stream_id, ApplicationResponse(
+                    status=200, body=b'{"chat_events":[]}', end_body=True)))
+                continue
             assert request.verb == "POST"
             assert len(request.body) <= 64 * 1024
             if not request.end_body:

@@ -187,10 +187,10 @@ export class NoiseConnection {
     void this.transmit(resetFrame(id)).catch((error) => this.fail(asError(error)));
   }
 
-  private async upload(id: number, path: string, encoded: Buffer): Promise<void> {
+  private async upload(id: number, path: string, encoded: Buffer, method: 'POST' | 'GET'): Promise<void> {
     const chunked = encoded.length > MAX_INLINE_REQUEST_BYTES;
-    await this.transmit(requestFrame(id, 'POST', path, chunked ? Buffer.alloc(0) : encoded, {
-      'Content-Type': 'application/json', accept: 'application/x-ndjson',
+    await this.transmit(requestFrame(id, method, path, chunked ? Buffer.alloc(0) : encoded, {
+      'Content-Type': 'application/json', accept: method === 'GET' ? 'application/json' : 'application/x-ndjson',
       'x-request-id': randomUUID(), 'x-app-id': 'hatch-web',
     }, !chunked));
     if (chunked) {
@@ -202,11 +202,16 @@ export class NoiseConnection {
     }
   }
 
-  async open(path: string, body: unknown, options: { signal?: AbortSignal } = {}): Promise<MuseResponse> {
+  async open(path: string, body: unknown, options: { signal?: AbortSignal; method?: 'POST' | 'GET' } = {}): Promise<MuseResponse> {
     if (this.dead) throw new MuseError('Muse connection is closed');
     options.signal?.throwIfAborted();
     if (this.pending.size >= 64) throw new MuseError('Too many concurrent Muse requests');
-    const encoded = Buffer.from(JSON.stringify(body));
+    const method = options.method ?? 'POST';
+    // The only read-only route supported by this client is dedicated chat history.
+    if (method !== 'POST' && !(method === 'GET' && path.startsWith('/chat/history?') && body === null)) {
+      throw new MuseError('Unsupported request method');
+    }
+    const encoded = method === 'GET' ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
     if (encoded.length > MAX_REQUEST_BODY_BYTES) throw new MuseError('Muse request body is too large');
     const id = this.nextId++;
     let cancelled = false;
@@ -231,7 +236,7 @@ export class NoiseConnection {
         cleanup: () => { clearTimeout(headersTimer); options.signal?.removeEventListener('abort', close); },
       });
       options.signal?.addEventListener('abort', close, { once: true });
-      void this.upload(id, path, encoded).catch((error) => {
+      void this.upload(id, path, encoded, method).catch((error) => {
         if (!this.pending.has(id)) return;
         this.finish(id, asError(error));
         this.reset(id);
