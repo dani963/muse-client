@@ -67,3 +67,32 @@ test('paired SDK token hint survives load, token rotation and a changed token fi
     assert.equal((await loadCredentials(directory)).sdkTokenHint, undefined);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+
+test('loads the Linux SDK paired node ID and preserves it when rotating credentials', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'muse-client-node-id-'));
+  try {
+    await writeFile(join(directory, 'identity.json'), JSON.stringify({ mac: '02:00:00:ab:cd:ef' }));
+    await writeFile(join(directory, 'pairing.json'), JSON.stringify({ node_id: 'gadget-abcdef', access_token: 'a', refresh_token: 'r' }));
+    const credentials = await loadCredentials(directory);
+    assert.equal(credentials.deviceId, 'gadget-abcdef');
+    await saveCredentials({ ...credentials, accessToken: 'rotated' }, directory);
+    assert.equal((await loadCredentials(directory)).deviceId, 'gadget-abcdef');
+    assert.equal(JSON.parse(await readFile(join(directory, 'pairing.json'), 'utf8')).node_id, 'gadget-abcdef');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('accepts a matching explicit Home Link ID and rejects invalid stored device IDs', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'muse-client-node-id-'));
+  try {
+    await writeFile(join(directory, 'identity.json'), JSON.stringify({ mac: '02:00:00:ab:cd:ef' }));
+    const store = (node_id: unknown) => writeFile(join(directory, 'pairing.json'),
+      JSON.stringify({ node_id, access_token: 'a', refresh_token: 'r' }));
+    await store('homelink-abcdef');
+    assert.equal((await loadCredentials(directory)).deviceId, 'homelink-abcdef');
+    for (const invalid of ['gadget-123456', 'other-abcdef', '', 42, null]) {
+      await store(invalid);
+      await assert.rejects(loadCredentials(directory), /identity mismatch|node ID/i);
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
