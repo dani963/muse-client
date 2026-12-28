@@ -1,0 +1,20 @@
+# Never commit credentials, runtime data, prompt logs or caches.
+state/
+pairing/
+linux-pairing/
+.venv/
+__pycache__/
+*.pyc
+*.sqlite*
+*.log
+mail-wake.json
+mail-wake.hold
+mail-wake-last.json
+wake-hold.json
+smtp-app-password
+sdk_token
+identity.json
+pairing.json
+key
+.env
+.env.*

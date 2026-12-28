@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "sender": "example@gmail.com",
+  "recipient": "example@muse.ai",
+  "password_source": "file"
+}

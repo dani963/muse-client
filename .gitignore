@@ -17,3 +17,13 @@ sdk_token
 pair.lock
 *.log
 .DS_Store
+
+# Optional local OpenClaw adapter state
+smtp-app-password
+mail-wake.json
+mail-wake.hold
+mail-wake-last.json
+wake-hold.json
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

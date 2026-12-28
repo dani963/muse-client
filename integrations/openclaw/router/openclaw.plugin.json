@@ -1,0 +1,1 @@
+{"id":"muse-direct-router","name":"Muse Direct local session identity","description":"Adds opaque session identity only to Muse Direct requests","providers":["muse-direct"],"activation":{"onCapabilities":["provider"]},"configSchema":{"type":"object","additionalProperties":false}}

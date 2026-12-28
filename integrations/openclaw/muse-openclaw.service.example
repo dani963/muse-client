@@ -1,0 +1,18 @@
+[Unit]
+Description=Local Muse OpenClaw bridge
+After=network-online.target
+
+[Service]
+Type=simple
+UMask=0077
+Environment=MUSE_BRIDGE_STATE_DIR=%h/.local/state/muse-openclaw
+Environment=MUSE_BRIDGE_PORT=8788
+# Replace with the actual absolute Node executable, especially on NixOS.
+Environment=MUSE_BRIDGE_NODE=/absolute/path/to/node
+WorkingDirectory=%h/src/muse-client/integrations/openclaw
+ExecStart=%h/src/muse-client/integrations/openclaw/.venv/bin/python bridge.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

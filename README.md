@@ -302,3 +302,10 @@ needed.
 Apache-2.0; see `LICENSE` and `NOTICE`. This project is unofficial and is not
 affiliated with Meta. Muse service access is subject to the
 [Gadget SDK Terms](https://gadgets.muse.ai/sdk-terms).
+
+## Optional OpenClaw integration in this fork
+
+See [the local Muse provider adapter](integrations/openclaw/README.md) for a
+browser-independent OpenClaw connection, session routing, bounded history
+recovery and optional email activation. Account credentials and runtime state
+are deliberately kept outside the repository.
