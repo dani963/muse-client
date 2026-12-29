@@ -1,5 +1,5 @@
 from __future__ import annotations
-import hashlib, hmac, json, os, re, secrets, sqlite3, subprocess, sys, threading, time, uuid
+import hashlib, hmac, json, os, re, secrets, socket, sqlite3, subprocess, sys, threading, time, uuid
 from pathlib import Path
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,8 +13,46 @@ NODE = os.environ.get("MUSE_BRIDGE_NODE", "node")
 MODEL = "muse-personal"
 MAX = 512_000
 TIMEOUT = 300
+QUEUE_TIMEOUT = 60
+QUEUE_POLL = 0.2
 REMOTE_EPOCH_MAX_BYTES = 72000
 LOCK = threading.Lock()
+
+class ClientDisconnected(Exception):
+    """The local HTTP client closed the connection before dispatch."""
+
+
+def client_disconnected(connection):
+    # Peek without consuming data or waiting for the peer. Typical local HTTP
+    # clients close their socket when aborting. A request already handed to
+    # Muse is not replayed or cancelled by this pre-dispatch check.
+    try:
+        return connection.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except (BlockingIOError, InterruptedError):
+        return False
+    except OSError:
+        return True
+
+
+def wait_for_request(connection, deadline):
+    while True:
+        if client_disconnected(connection):
+            raise ClientDisconnected()
+        left=deadline-time.monotonic()
+        if left <= 0:
+            return False
+        if LOCK.acquire(timeout=min(left,QUEUE_POLL)):
+            try:
+                if client_disconnected(connection):
+                    raise ClientDisconnected()
+                if time.monotonic() >= deadline:
+                    LOCK.release()
+                    return False
+                return True
+            except BaseException:
+                LOCK.release()
+                raise
+
 
 class BridgeError(Exception):
     def __init__(self, status, message):
@@ -251,11 +289,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(session,str) or not re.fullmatch(r"[a-f0-9]{64}",session):
                 raise BridgeError(422,"No se recibió identidad inequívoca de sesión OpenClaw; no se comparte conversación.")
             key=hashlib.sha256(canonical({"session":session,"request":{k:v for k,v in body.items() if k not in ("stream","stream_options")}}).encode()).hexdigest()
-            acquired=LOCK.acquire(timeout=5)
+            queued_at=time.monotonic()
+            acquired=wait_for_request(self.connection,min(queued_at+QUEUE_TIMEOUT,start+TIMEOUT-8))
             if not acquired: raise BridgeError(409,"Muse directo está atendiendo otra consulta.")
+            print("queue acquired",round(time.monotonic()-queued_at,2),flush=True)
             remaining=TIMEOUT-(time.monotonic()-start)
             if remaining<8: raise BridgeError(504,"Plazo agotado.")
             if not auth_available(): raise BridgeError(401,"Falta autenticar la cuenta de Muse.")
+            if client_disconnected(self.connection): raise ClientDisconnected()
             job={"session":session,"key":key,"body":body,"seconds":remaining-5}
             try:
                 p=subprocess.run([sys.executable,str(Path(__file__).resolve()),"worker"],input=canonical(job),text=True,capture_output=True,timeout=remaining-1,check=False,env=os.environ.copy())
@@ -282,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_json(200,{"id":ident,"object":"chat.completion","created":int(time.time()),"model":MODEL,"choices":[{"index":0,"message":msg,"finish_reason":finish}]})
             print("request complete",finish,round(time.monotonic()-start,2),flush=True)
+        except ClientDisconnected:
+            print("request cancelled before dispatch",round(time.monotonic()-start,2),flush=True)
         except BridgeError as e:
             print("request failed",e.status,round(time.monotonic()-start,2),flush=True)
             try:self.send_json(e.status,{"error":{"message":str(e),"type":"bridge_error"}})

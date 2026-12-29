@@ -54,7 +54,7 @@ The provider plugin in `router/` derives an opaque request session identity from
 }
 ```
 
-Select `muse-direct/muse-personal` for a dedicated agent, not as a global default. The router uses the provider transport hook available in the OpenClaw version this integration was developed against; verify that your installed version supports it. The 32768 setting is an estimate, not a provider guarantee. Use a lightweight agent profile and restrict the tools it is allowed to use. The bridge preserves instruction messages and tool results, validates returned JSON and schemas, and passes tool requests to OpenClaw; it never grants permissions. A database records session bindings and request markers before sending. A retry of an uncertain send only queries the original session's history. Exact-prefix continuations can send only the new messages; changed instructions, schemas or large accumulated context create a new remote chat. Pending/duplicate requests are rejected rather than replayed. Keep the state directory across restarts. One request at a time; no automatic replay of operations or bypass of quotas.
+Select `muse-direct/muse-personal` for a dedicated agent, not as a global default. The router uses the provider transport hook available in the OpenClaw version this integration was developed against; verify that your installed version supports it. The 32768 setting is an estimate, not a provider guarantee. Use a lightweight agent profile and restrict the tools it is allowed to use. The bridge preserves instruction messages and tool results, validates returned JSON and schemas, and passes tool requests to OpenClaw; it never grants permissions. A database records session bindings and request markers before sending. A retry of an uncertain send only queries the original session's history. Exact-prefix continuations can send only the new messages; changed instructions, schemas or large accumulated context create a new remote chat. Pending/duplicate requests are rejected rather than replayed. Keep the state directory across restarts. One request at a time, with a bounded 60-second wait for the busy bridge inside the original 300-second total deadline. A closed local HTTP connection is detected while waiting and checked immediately before dispatch; cancelled queued requests are not sent. Cancellation after dispatch does not imply the remote action was undone, and the request ledger is preserved. If the gateway does not propagate a mobile-client cancellation by closing the local HTTP connection, this mechanism cannot detect that cancellation. No automatic replay of operations or bypass of quotas.
 
 ## Optional email activation
 
@@ -80,7 +80,7 @@ Run the Python entry point as your ordinary user, not root. On macOS use a Launc
 From the repository root, build and run `npm run typecheck`, `npm test`, `npm run build`. Then from `integrations/openclaw`:
 
 ```sh
-.venv/bin/python -m unittest -v test_bridge test_mail_wake test_http
+.venv/bin/python -m unittest -v test_bridge test_mail_wake test_http test_queue
 node --test gadget/test-*.mjs router/test-router.mjs
 ```
 
